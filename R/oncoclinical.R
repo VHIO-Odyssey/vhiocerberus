@@ -532,7 +532,38 @@ report_oncoclinical_verifications <- function(
   invisible(path)
 }
 
-
+#' @title Plot the Treatment Timeline of an OncoClinical Patient
+#' @description
+#'   Draws the treatments of a single patient recorded in OncoClinical as one
+#'   segment per treatment, from its start to its end date, with an arrow at
+#'   each end. Treatments are split into one panel per event arm, ordered by
+#'   their treatment order, and labelled with their setting and repeating
+#'   instance. A red `!` marks the progression date of a treatment (`ttm_pddate`).
+#'
+#'   A gray band shows the range of dates of the oral and intravenous
+#'   treatments of the patient in OncoPharma, so both sources can be compared
+#'   at a glance. If the patient has no OncoPharma treatments, no band is drawn
+#'   and the subtitle says so.
+#'
+#' @details
+#'   Treatments whose start date is after their end date are drawn with a
+#'   different line type, which makes inconsistent dates easy to spot.
+#'
+#'   The function opens one connection to OncoClinical and another to
+#'   OncoPharma, and closes both on exit.
+#'
+#' @param patient A single patient identifier (`dem_sap`).
+#' @param project A single string with the project of the patient. It must be
+#'   one of [oncoclinical_projects()]. If `NULL` (the default), it is resolved
+#'   from the patient. It is an error if the patient is in several projects
+#'   (then `project` is required) or if the patient is not in `project`.
+#' @inheritParams verify_oncoclinical_data
+#'
+#' @return A ggplot object with the treatment timeline of `patient`. It
+#'   aborts if the patient is not found or has no treatments in the project.
+#'
+#' @seealso [verify_oncoclinical_data()], [oncoclinical_projects()]
+#' @export
 plot_oncoclinical_treatments <- function(
   patient,
   project = NULL,
@@ -577,7 +608,8 @@ plot_oncoclinical_treatments <- function(
   ) |>
     dplyr::mutate(
       dates_ok = ifelse(ttm_startdate <= ttm_enddate, "1", "2"),
-      order = forcats::fct_rev(factor(order))
+      order = forcats::fct_rev(factor(order)),
+      plot_label = stringr::str_c(setting_label, " (", repeating_instance, ")")
     ) |>
     dplyr::arrange(order)
 
@@ -638,8 +670,15 @@ plot_oncoclinical_treatments <- function(
 
   ggplot2::ggplot(
     ttms_pt,
-    ggplot2::aes(color = setting_label)
+    #ggplot2::aes(color = setting_label)
   ) +
+    ggplot2::facet_wrap(
+      ~event_arm,
+      ncol = 1,
+      scales = "free_y",
+      space = "free_y",
+      labeller = ggplot2::labeller(event_arm = \(x) paste("event_arm ", x))
+    ) +
     ggplot2::annotate(
       "rect",
       xmin = oncopharma_range[1],
@@ -676,7 +715,18 @@ plot_oncoclinical_treatments <- function(
       ),
       arrow = arrow_end
     ) +
-    ggplot2::scale_y_discrete(labels = ttms_pt$setting_label) +
+    ggplot2::geom_text(
+      ggplot2::aes(x = ttm_pddate, y = order, label = "!"),
+      fontface = "bold",
+      size = 6,
+      color = "red"
+    ) +
+    # ggplot2::geom_point(
+    #   ggplot2::aes(x = ttm_pddate, y = order),
+    #   shape = 4,
+    #   size = 4
+    # ) +
+    ggplot2::scale_y_discrete(labels = ttms_pt$plot_label) +
     ggplot2::scale_x_date(limits = plot_range, date_labels = "%b %Y") +
     ggplot2::labs(
       title = stringr::str_c("Patient ", patient, " from project ", project),

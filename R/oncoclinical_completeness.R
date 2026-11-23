@@ -2,9 +2,11 @@
 # named as ocv_cm<number>.
 
 ocv_cm1 <- function(project, patients, connection, oncopharma) {
+  # Hay que mirar el último tratamiento general or paciente y sin mirar por
+  # eventos.
   last_ttm_enddate <-
     extract_ordered_treatment(project, patients, connection) |>
-    dplyr::slice_max(.data$order, n = 1, by = c("dem_sap", "event_arm"))
+    dplyr::slice_max(.data$order, n = 1, by = "dem_sap")
 
   or_ttm <-
     dplyr::tbl(oncopharma, "Treatments_Oral") |>
