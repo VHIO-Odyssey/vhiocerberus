@@ -297,6 +297,31 @@ resolve_patient_project <- function(patient, project, connection) {
   project
 }
 
+#' @title List the Patients of a Project
+#' @description
+#'   Queries the `demographics` form of `project` and returns the unique
+#'   patient identifiers (`dem_sap`), sorted. Duplicates, sorting and
+#'   filtering are done in the database, so only one column is transferred.
+#'
+#' @param project A single string with the project name. It is not validated
+#'   here; a project without patients gives an empty vector.
+#' @param connection A `DBIConnection` object to the OncoClinical database.
+#'
+#' @return A sorted vector of `dem_sap` values, of the type stored in the
+#'   database (empty if the project has no patients).
+#' @keywords internal
+list_project_patients <- function(project, connection) {
+  select_oncoclinical_tbl(
+    "demographics",
+    "dem_sap",
+    .connection = connection
+  ) |>
+    dplyr::filter(.data$project == .env$project) |>
+    dplyr::distinct(.data$dem_sap) |>
+    dplyr::arrange(.data$dem_sap) |>
+    dplyr::pull("dem_sap")
+}
+
 #' @title Issues of All Verifications, Ordered by Patient
 #' @description
 #'   Stacks the issues of every verification that found any into a single
@@ -607,11 +632,16 @@ plot_oncoclinical_treatments <- function(
     oncoclinical_connection
   ) |>
     dplyr::mutate(
-      dates_ok = ifelse(ttm_startdate <= ttm_enddate, "1", "2"),
-      order = forcats::fct_rev(factor(order)),
-      plot_label = stringr::str_c(setting_label, " (", repeating_instance, ")")
+      dates_ok = ifelse(.data$ttm_startdate <= .data$ttm_enddate, "1", "2"),
+      order = forcats::fct_rev(factor(.data$order)),
+      plot_label = stringr::str_c(
+        .data$setting_label,
+        " (",
+        .data$repeating_instance,
+        ")"
+      )
     ) |>
-    dplyr::arrange(order)
+    dplyr::arrange(.data$order)
 
   if (nrow(ttms_pt) == 0) {
     cli::cli_abort(
@@ -633,7 +663,7 @@ plot_oncoclinical_treatments <- function(
 
   oncopharma_dates <-
     dplyr::bind_rows(or_ttm, iv_ttm) |>
-    dplyr::pull(ttm_date)
+    dplyr::pull("ttm_date")
 
   if (length(oncopharma_dates) > 0) {
     oncopharma_range <- lubridate::ymd(oncopharma_dates) |>
@@ -668,10 +698,7 @@ plot_oncoclinical_treatments <- function(
     type = "open"
   )
 
-  ggplot2::ggplot(
-    ttms_pt,
-    #ggplot2::aes(color = setting_label)
-  ) +
+  ggplot2::ggplot(ttms_pt) +
     ggplot2::facet_wrap(
       ~event_arm,
       ncol = 1,
@@ -690,42 +717,37 @@ plot_oncoclinical_treatments <- function(
     ) +
     ggplot2::geom_segment(
       ggplot2::aes(
-        x = ttm_startdate,
-        xend = ttm_enddate,
-        y = order,
-        yend = order,
-        lty = dates_ok
+        x = .data$ttm_startdate,
+        xend = .data$ttm_enddate,
+        y = .data$order,
+        yend = .data$order,
+        lty = .data$dates_ok
       )
     ) +
     ggplot2::geom_segment(
       ggplot2::aes(
-        x = ttm_startdate,
-        xend = ttm_startdate,
-        y = order,
-        yend = order
+        x = .data$ttm_startdate,
+        xend = .data$ttm_startdate,
+        y = .data$order,
+        yend = .data$order
       ),
       arrow = arrow_start
     ) +
     ggplot2::geom_segment(
       ggplot2::aes(
-        x = ttm_enddate,
-        xend = ttm_enddate,
-        y = order,
-        yend = order
+        x = .data$ttm_enddate,
+        xend = .data$ttm_enddate,
+        y = .data$order,
+        yend = .data$order
       ),
       arrow = arrow_end
     ) +
     ggplot2::geom_text(
-      ggplot2::aes(x = ttm_pddate, y = order, label = "!"),
+      ggplot2::aes(x = .data$ttm_pddate, y = .data$order, label = "!"),
       fontface = "bold",
       size = 6,
       color = "red"
     ) +
-    # ggplot2::geom_point(
-    #   ggplot2::aes(x = ttm_pddate, y = order),
-    #   shape = 4,
-    #   size = 4
-    # ) +
     ggplot2::scale_y_discrete(labels = ttms_pt$plot_label) +
     ggplot2::scale_x_date(limits = plot_range, date_labels = "%b %Y") +
     ggplot2::labs(

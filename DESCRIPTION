@@ -14,6 +14,8 @@ Imports:
     DBI,
     dbplyr,
     dplyr (>= 1.2.0),
+    forcats,
+    ggplot2,
     glue,
     here,
     lubridate,
