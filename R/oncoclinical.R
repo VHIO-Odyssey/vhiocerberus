@@ -678,13 +678,19 @@ plot_oncoclinical_treatments <- function(
     subtitle <- "Gray area represents OncoPharma range."
   }
 
-  plot_range <-
-    c(
-      ttms_pt$ttm_startdate,
-      ttms_pt$ttm_enddate,
-      oncopharma_range
-    ) |>
-    range(na.rm = TRUE)
+  all_dates <- c(
+    ttms_pt$ttm_startdate,
+    ttms_pt$ttm_enddate,
+    oncopharma_range
+  )
+
+  if (all(is.na(all_dates))) {
+    cli::cli_abort(
+      "Patient {.val {patient}} has no treatment dates in project {.val {project}} or in OncoPharma."
+    )
+  }
+
+  plot_range <- range(all_dates, na.rm = TRUE)
 
   arrow_start <- grid::arrow(
     angle = 210,
