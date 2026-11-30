@@ -583,6 +583,8 @@ report_oncoclinical_verifications <- function(
 #'   from the patient. It is an error if the patient is in several projects
 #'   (then `project` is required) or if the patient is not in `project`.
 #' @inheritParams verify_oncoclinical_data
+#' @param plot_title Logical, whether to include the plot title. Default is
+#' `TRUE`.
 #'
 #' @return A ggplot object with the treatment timeline of `patient`. It
 #'   aborts if the patient is not found or has no treatments in the project.

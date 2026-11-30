@@ -53,6 +53,7 @@ test_that("translates to SQL only when patients is not NULL", {
     NULL
   )))
 
-  expect_match(with_filter, "[dem_sap] IN (2.0, 4.0)", fixed = TRUE)
+  # Regex sin fijar el entrecomillado, que cambia según la versión de dbplyr
+  expect_match(with_filter, "dem_sap.+ IN \\(2\\.0, 4\\.0\\)")
   expect_no_match(without_filter, "WHERE", fixed = TRUE)
 })

@@ -9,7 +9,8 @@ plot_oncoclinical_treatments(
   project = NULL,
   user = NULL,
   password = NULL,
-  server = NULL
+  server = NULL,
+  plot_title = TRUE
 )
 }
 \arguments{
@@ -25,6 +26,9 @@ from the patient. It is an error if the patient is in several projects
 \code{VHIO_SQL_SERVER_USER}, \code{VHIO_SQL_SERVER_PASSWORD} and
 \code{VHIO_SQL_SERVER_IP}, which you can define in your \verb{~/.Renviron}. Avoid
 typing the password in scripts.}
+
+\item{plot_title}{Logical, whether to include the plot title. Default is
+\code{TRUE}.}
 }
 \value{
 A ggplot object with the treatment timeline of \code{patient}. It
