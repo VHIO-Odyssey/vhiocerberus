@@ -261,6 +261,67 @@ warn_patients_not_in_project <- function(patients, project, connection) {
   invisible(not_found)
 }
 
+resolve_patient_project <- function(patient, project, connection) {
+  patient_projects <-
+    select_oncoclinical_tbl(
+      "demographics",
+      "dem_sap",
+      .connection = connection
+    ) |>
+    filter_patients(patient) |>
+    dplyr::distinct(.data$project) |>
+    dplyr::pull("project")
+
+  if (length(patient_projects) == 0) {
+    cli::cli_abort("Patient {.val {patient}} not found in any project.")
+  }
+
+  if (is.null(project)) {
+    if (length(patient_projects) > 1) {
+      cli::cli_abort(c(
+        "Patient {.val {patient}} is in {length(patient_projects)} projects.",
+        "x" = "{.val {patient_projects}}",
+        "i" = "Use {.arg project} to choose one."
+      ))
+    }
+    return(patient_projects)
+  }
+
+  if (!project %in% patient_projects) {
+    cli::cli_abort(c(
+      "Patient {.val {patient}} not found in project {.val {project}}.",
+      "i" = "Found in: {.val {patient_projects}}."
+    ))
+  }
+
+  project
+}
+
+#' @title List the Patients of a Project
+#' @description
+#'   Queries the `demographics` form of `project` and returns the unique
+#'   patient identifiers (`dem_sap`), sorted. Duplicates, sorting and
+#'   filtering are done in the database, so only one column is transferred.
+#'
+#' @param project A single string with the project name. It is not validated
+#'   here; a project without patients gives an empty vector.
+#' @param connection A `DBIConnection` object to the OncoClinical database.
+#'
+#' @return A sorted vector of `dem_sap` values, of the type stored in the
+#'   database (empty if the project has no patients).
+#' @keywords internal
+list_project_patients <- function(project, connection) {
+  select_oncoclinical_tbl(
+    "demographics",
+    "dem_sap",
+    .connection = connection
+  ) |>
+    dplyr::filter(.data$project == .env$project) |>
+    dplyr::distinct(.data$dem_sap) |>
+    dplyr::arrange(.data$dem_sap) |>
+    dplyr::pull("dem_sap")
+}
+
 #' @title Issues of All Verifications, Ordered by Patient
 #' @description
 #'   Stacks the issues of every verification that found any into a single
@@ -494,4 +555,226 @@ report_oncoclinical_verifications <- function(
 
   openxlsx::saveWorkbook(workbook, path, overwrite = TRUE)
   invisible(path)
+}
+
+#' @title Plot the Treatment Timeline of an OncoClinical Patient
+#' @description
+#'   Draws the treatments of a single patient recorded in OncoClinical as one
+#'   segment per treatment, from its start to its end date, with an arrow at
+#'   each end. Treatments are split into one panel per event arm, ordered by
+#'   their treatment order, and labelled with their setting and repeating
+#'   instance. A red `!` marks the progression date of a treatment (`ttm_pddate`).
+#'
+#'   A gray band shows the range of dates of the oral and intravenous
+#'   treatments of the patient in OncoPharma, so both sources can be compared
+#'   at a glance. If the patient has no OncoPharma treatments, no band is drawn
+#'   and the subtitle says so.
+#'
+#' @details
+#'   Treatments whose start date is after their end date are drawn with a
+#'   different line type, which makes inconsistent dates easy to spot.
+#'
+#'   The function opens one connection to OncoClinical and another to
+#'   OncoPharma, and closes both on exit.
+#'
+#' @param patient A single patient identifier (`dem_sap`).
+#' @param project A single string with the project of the patient. It must be
+#'   one of [oncoclinical_projects()]. If `NULL` (the default), it is resolved
+#'   from the patient. It is an error if the patient is in several projects
+#'   (then `project` is required) or if the patient is not in `project`.
+#' @inheritParams verify_oncoclinical_data
+#' @param plot_title Logical, whether to include the plot title. Default is
+#' `TRUE`.
+#'
+#' @return A ggplot object with the treatment timeline of `patient`. It
+#'   aborts if the patient is not found or has no treatments in the project.
+#'
+#' @seealso [verify_oncoclinical_data()], [oncoclinical_projects()]
+#' @export
+plot_oncoclinical_treatments <- function(
+  patient,
+  project = NULL,
+  user = NULL,
+  password = NULL,
+  server = NULL,
+  plot_title = TRUE
+) {
+  rlang::check_required(patient)
+  if (length(patient) != 1) {
+    cli::cli_abort("{.arg patient} must be a single patient identifier.")
+  }
+  if (!is.null(project)) {
+    project <- rlang::arg_match0(project, oncoclinical_projects())
+  }
+  credentials <- vhio_credentials(user, password, server)
+
+  oncoclinical_connection <- connect_to_vhio_database(
+    credentials$server,
+    credentials$user,
+    credentials$password,
+    "OncoClinical"
+  )
+  on.exit(DBI::dbDisconnect(oncoclinical_connection), add = TRUE)
+  oncopharma_connection <- connect_to_vhio_database(
+    credentials$server,
+    credentials$user,
+    credentials$password,
+    "OncoPharma"
+  )
+  on.exit(DBI::dbDisconnect(oncopharma_connection), add = TRUE)
+
+  project <- resolve_patient_project(
+    patient,
+    project,
+    oncoclinical_connection
+  )
+
+  ttms_pt <- extract_ordered_treatment(
+    project,
+    patient,
+    oncoclinical_connection
+  ) |>
+    dplyr::mutate(
+      dates_ok = ifelse(.data$ttm_startdate <= .data$ttm_enddate, "1", "2"),
+      order = forcats::fct_rev(factor(.data$order)),
+      plot_label = stringr::str_c(
+        .data$setting_label,
+        " (",
+        .data$repeating_instance,
+        ")"
+      )
+    ) |>
+    dplyr::arrange(.data$order)
+
+  if (nrow(ttms_pt) == 0) {
+    cli::cli_abort(
+      "Patient {.val {patient}} has no treatments in project {.val {project}}."
+    )
+  }
+
+  or_ttm <-
+    dplyr::tbl(oncopharma_connection, "Treatments_Oral") |>
+    dplyr::select("sap", "ttm_date") |>
+    dplyr::filter(.data$sap %in% patient) |>
+    dplyr::collect()
+
+  iv_ttm <-
+    dplyr::tbl(oncopharma_connection, "Treatments_Intravenous") |>
+    dplyr::select("sap", ttm_date = "ttm_administration_date") |>
+    dplyr::filter(.data$sap %in% patient) |>
+    dplyr::collect()
+
+  oncopharma_dates <-
+    dplyr::bind_rows(or_ttm, iv_ttm) |>
+    dplyr::pull("ttm_date")
+
+  if (length(oncopharma_dates) > 0) {
+    oncopharma_range <- lubridate::ymd(oncopharma_dates) |>
+      range()
+  } else {
+    oncopharma_range <- c(lubridate::NA_Date_, lubridate::NA_Date_)
+  }
+
+  if (length(oncopharma_dates) == 0) {
+    subtitle <- "No OncoPharma treatments found for this patient."
+  } else {
+    subtitle <- "Gray area represents OncoPharma range."
+  }
+
+  all_dates <- c(
+    ttms_pt$ttm_startdate,
+    ttms_pt$ttm_enddate,
+    oncopharma_range
+  )
+
+  if (all(is.na(all_dates))) {
+    cli::cli_abort(
+      "Patient {.val {patient}} has no treatment dates in project {.val {project}} or in OncoPharma."
+    )
+  }
+
+  plot_range <- range(all_dates, na.rm = TRUE)
+
+  arrow_start <- grid::arrow(
+    angle = 210,
+    length = grid::unit(4, "mm"),
+    type = "open"
+  )
+
+  arrow_end <- grid::arrow(
+    angle = 30,
+    length = grid::unit(4, "mm"),
+    type = "open"
+  )
+
+  if (plot_title) {
+    title <- stringr::str_c("Patient ", patient, " from project ", project)
+  } else {
+    title <- NULL
+  }
+
+  ggplot2::ggplot(ttms_pt) +
+    ggplot2::facet_wrap(
+      ~event_arm,
+      ncol = 1,
+      scales = "free_y",
+      space = "free_y",
+      labeller = ggplot2::labeller(event_arm = \(x) paste("Event arm", x))
+    ) +
+    ggplot2::annotate(
+      "rect",
+      xmin = oncopharma_range[1],
+      xmax = oncopharma_range[2],
+      ymin = -Inf,
+      ymax = Inf,
+      alpha = 1 / 3,
+      fill = "gray"
+    ) +
+    ggplot2::geom_segment(
+      ggplot2::aes(
+        x = .data$ttm_startdate,
+        xend = .data$ttm_enddate,
+        y = .data$order,
+        yend = .data$order,
+        lty = .data$dates_ok
+      )
+    ) +
+    ggplot2::geom_segment(
+      ggplot2::aes(
+        x = .data$ttm_startdate,
+        xend = .data$ttm_startdate,
+        y = .data$order,
+        yend = .data$order
+      ),
+      arrow = arrow_start
+    ) +
+    ggplot2::geom_segment(
+      ggplot2::aes(
+        x = .data$ttm_enddate,
+        xend = .data$ttm_enddate,
+        y = .data$order,
+        yend = .data$order
+      ),
+      arrow = arrow_end
+    ) +
+    ggplot2::geom_text(
+      ggplot2::aes(x = .data$ttm_pddate, y = .data$order, label = "!"),
+      fontface = "bold",
+      size = 8,
+      color = "red"
+    ) +
+    ggplot2::scale_y_discrete(labels = ttms_pt$plot_label) +
+    ggplot2::scale_x_date(limits = plot_range, date_labels = "%b %Y") +
+    ggplot2::labs(
+      title = title,
+      caption = subtitle,
+      x = NULL,
+      y = NULL
+    ) +
+    ggplot2::theme_minimal(
+      base_size = 18
+    ) +
+    ggplot2::theme(
+      legend.position = "none"
+    )
 }

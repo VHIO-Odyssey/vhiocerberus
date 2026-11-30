@@ -4,7 +4,19 @@
 ocv_cm1 <- function(project, patients, connection, oncopharma) {
   last_ttm_enddate <-
     extract_ordered_treatment(project, patients, connection) |>
-    dplyr::slice_max(.data$order, n = 1, by = c("dem_sap", "event_arm"))
+    # Last instance of each event by patient
+    dplyr::slice_max(.data$order, n = 1, by = c("dem_sap", "event_arm")) |>
+    # Last instances with no reference date are not considered
+    dplyr::filter_out(
+      is.na(.data$reference_date)
+    ) |>
+    # We take the most recent last instance by patient
+    dplyr::slice_max(
+      .data$reference_date,
+      n = 1,
+      by = "dem_sap",
+      with_ties = FALSE
+    )
 
   or_ttm <-
     dplyr::tbl(oncopharma, "Treatments_Oral") |>

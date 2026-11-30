@@ -20,6 +20,25 @@ Excel report of the verification results (oncoclinical.R).
 -   report_oncoclinical_verifications [issues_by_sap, dplyr, here, openxlsx, stats, stringr, tibble]
 -   issues_by_sap [dplyr, purrr, stringr, tidyr, tidyselect]
 
+## **oncoclinical_treatment_plots**
+
+Treatment timeline of a single patient and the helpers that resolve its
+project and list the patients of a project (oncoclinical.R).
+
+-   plot_oncoclinical_treatments [oncoclinical_projects, vhio_credentials, connect_to_vhio_database, resolve_patient_project, extract_ordered_treatment, cli, DBI, dplyr, forcats, ggplot2, grid, lubridate, rlang, stringr]
+-   resolve_patient_project [select_oncoclinical_tbl, filter_patients, cli, dplyr]
+-   list_project_patients [select_oncoclinical_tbl, dplyr]
+
+## **oncoclinical_treatments_app**
+
+Shiny viewer of the treatment timelines of a project (oncoclinical_app.R).
+`shiny` and `bslib` are in Suggests, checked at run time with
+`rlang::check_installed()`.
+
+-   explore_oncoclinical_treatments [oncoclinical_projects, vhio_credentials, connect_to_vhio_database, list_project_patients, treatments_app_ui, treatments_app_server, cli, DBI, rlang, shiny]
+-   treatments_app_ui [bslib, shiny]
+-   treatments_app_server [plot_oncoclinical_treatments, cli, shiny]
+
 ## **database_access**
 
 Settings and connections to the VHIO data lake (helpers.R).
