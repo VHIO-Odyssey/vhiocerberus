@@ -594,7 +594,8 @@ plot_oncoclinical_treatments <- function(
   project = NULL,
   user = NULL,
   password = NULL,
-  server = NULL
+  server = NULL,
+  plot_title = TRUE
 ) {
   rlang::check_required(patient)
   if (length(patient) != 1) {
@@ -704,13 +705,19 @@ plot_oncoclinical_treatments <- function(
     type = "open"
   )
 
+  if (plot_title) {
+    title <- stringr::str_c("Patient ", patient, " from project ", project)
+  } else {
+    title <- NULL
+  }
+
   ggplot2::ggplot(ttms_pt) +
     ggplot2::facet_wrap(
       ~event_arm,
       ncol = 1,
       scales = "free_y",
       space = "free_y",
-      labeller = ggplot2::labeller(event_arm = \(x) paste("event_arm ", x))
+      labeller = ggplot2::labeller(event_arm = \(x) paste("Event arm", x))
     ) +
     ggplot2::annotate(
       "rect",
@@ -751,18 +758,20 @@ plot_oncoclinical_treatments <- function(
     ggplot2::geom_text(
       ggplot2::aes(x = .data$ttm_pddate, y = .data$order, label = "!"),
       fontface = "bold",
-      size = 6,
+      size = 8,
       color = "red"
     ) +
     ggplot2::scale_y_discrete(labels = ttms_pt$plot_label) +
     ggplot2::scale_x_date(limits = plot_range, date_labels = "%b %Y") +
     ggplot2::labs(
-      title = stringr::str_c("Patient ", patient, " from project ", project),
-      subtitle = subtitle,
+      title = title,
+      caption = subtitle,
       x = NULL,
       y = NULL
     ) +
-    ggplot2::theme_minimal() +
+    ggplot2::theme_minimal(
+      base_size = 18
+    ) +
     ggplot2::theme(
       legend.position = "none"
     )

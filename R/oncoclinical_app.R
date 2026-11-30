@@ -104,7 +104,8 @@ treatments_app_server <- function(project, saps, user, password, server) {
           project = project,
           user = user,
           password = password,
-          server = server
+          server = server,
+          plot_title = FALSE
         ),
         error = function(e) {
           shiny::validate(
